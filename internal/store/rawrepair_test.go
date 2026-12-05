@@ -102,3 +102,48 @@ func TestInsightsRawRepairRecordsTheLastRun(t *testing.T) {
 		t.Fatalf("pending = %d after a successful repair, want 0", rr.Pending)
 	}
 }
+
+// A raw fallback that later goes through the retroactive job must produce
+// facts WITHOUT the fallback tag. The job copies the snapshot's metadata into
+// every new fact, so the tag used to survive: 98 healthy extracted facts in
+// production were counted as "raw fallback" forever, and Insights reported a
+// backlog that did not exist (#65).
+func TestRetroExtractionDoesNotInheritTheFallbackTag(t *testing.T) {
+	s := newTestStore(t)
+	id := addRawEntry(t, s, "code:m3m0s", "deploy the container by digest, never by the latest image tag")
+	setExtractionTag(t, s, id, metadataExtractionRawFallback)
+
+	s.SetExtractor(&fakeExtractor{facts: []string{"the container is deployed by digest, never by the latest tag"}})
+	t.Cleanup(func() { s.SetExtractor(nil) })
+
+	processed, err := s.RunRetroactiveExtraction(context.Background())
+	if err != nil {
+		t.Fatalf("RunRetroactiveExtraction: %v", err)
+	}
+	if processed != 1 {
+		t.Fatalf("processed = %d, want 1", processed)
+	}
+
+	s.mu.RLock()
+	var facts []string
+	for _, e := range s.index {
+		if e.ID == id {
+			continue
+		}
+		facts = append(facts, e.ID)
+		if tag, has := e.Metadata[metadataKeyExtraction]; has {
+			t.Errorf("extracted fact %s inherited extraction=%q", e.ID, tag)
+		}
+		if _, has := e.Metadata[metadataKeySourceContentRef]; !has {
+			t.Errorf("extracted fact %s has no source_content_ref", e.ID)
+		}
+	}
+	s.mu.RUnlock()
+	if len(facts) != 1 {
+		t.Fatalf("fatos extraidos = %d, want 1", len(facts))
+	}
+
+	if rr := s.InsightsOverview(time.Now()).RawRepair; rr.RawFallback != 0 || rr.Pending != 0 {
+		t.Fatalf("raw_repair = %+v, want a clean backlog after the repair", rr)
+	}
+}

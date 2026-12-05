@@ -663,13 +663,14 @@ func (s *MemoryStore) Add(ctx context.Context, in AddInput, now time.Time) (AddO
 				// carries metadata.source_content = the original text of the PIECE it
 				// came from (D18 — no longer the whole Add content, since it may now
 				// have been sliced), so the WebUI can show "extracted from: ..." after
-				// the add. withSourceContent copies in.Metadata instead of mutating it —
+				// the add. withExtractedMetadata copies in.Metadata (dropping the keys that
+				// describe the extraction input, #65) instead of mutating it —
 				// each fact needs its own map (otherwise multiple entries would end up
 				// pointing to the same map[string]string, and a future mutation in one
 				// would leak into another). It deliberately overwrites a source_content
 				// key the caller may have sent manually — the key is reserved by
 				// extraction when extracted == true (docs/api-contract.md).
-				factIn.Metadata = withSourceContent(factIn.Metadata, piece.sourceContent)
+				factIn.Metadata = withExtractedMetadata(factIn.Metadata, piece.sourceContent)
 			}
 			added, err := s.addOne(ctx, factContent, factIn, now)
 			if err != nil {
@@ -736,6 +737,21 @@ func (s *MemoryStore) FilterStats() ingestfilter.Stats {
 // internalizeMetadata (called from addOne/Update before any persistence)
 // converts this key into a deduplicated reference before touching the
 // index or SQLite (D21, ported to sqlstore in D28).
+// withExtractedMetadata builds the metadata of an entry produced by a
+// successful extraction: the parent's metadata plus source_content, minus the
+// keys that describe the extraction INPUT (#65). The retroactive job copies the
+// metadata of the raw entry it is repairing into every fact it creates, so a
+// fallback tag would survive the repair: 98 healthy facts in production were
+// counted as "raw fallback" forever, and the repair backlog it fed never went
+// down. metadata.capture goes for the same reason — an inherited "auto" makes
+// injection filtering treat a curated fact as machine noise.
+func withExtractedMetadata(base map[string]string, sourceContent string) map[string]string {
+	md := withSourceContent(base, sourceContent)
+	delete(md, metadataKeyExtraction)
+	delete(md, metadataKeyCapture)
+	return md
+}
+
 func withSourceContent(base map[string]string, sourceContent string) map[string]string {
 	md := make(map[string]string, len(base)+1)
 	for k, v := range base {

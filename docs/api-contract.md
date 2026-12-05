@@ -350,7 +350,10 @@ alive. It also excludes raw fallbacks and turns the diversity pass on (below).
 
 `excludeRaw` drops the raw fallbacks whose extraction found no durable fact
 (`metadata.extraction=no-durable-facts`, D42) — audit material, never context
-(D60). Every `purpose: "inject"` call gets it automatically; a deliberate
+(D60). The key describes the **input** of an extraction and never travels with
+its output: a fact produced by extraction carries `source_content_ref` and no
+`extraction`/`capture` key (D65), and migration 00010 cleared the rows written
+before that rule. Every `purpose: "inject"` call gets it automatically; a deliberate
 lookup keeps them unless it asks. `includeRaw` overrides that default on an
 inject call, which is the way to inspect what an injection would otherwise
 have seen. Those entries come back with `raw: true` (never persisted; derived

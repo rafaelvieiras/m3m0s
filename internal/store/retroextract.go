@@ -268,7 +268,7 @@ func (s *MemoryStore) retroExtractOne(ctx context.Context, snapshot schema.Entry
 			// original entry (D18).
 			factIn := baseIn
 			if piece.extracted {
-				factIn.Metadata = withSourceContent(snapshot.Metadata, piece.sourceContent)
+				factIn.Metadata = withExtractedMetadata(snapshot.Metadata, piece.sourceContent)
 			} else {
 				factIn.Metadata = snapshot.Metadata
 			}

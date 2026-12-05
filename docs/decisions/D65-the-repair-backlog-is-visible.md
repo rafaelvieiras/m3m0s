@@ -41,3 +41,27 @@ first; `last_*` answers the second when the first looks wrong.
 stay raw. `pending` is the input for that judgement (a metric, a check, a
 dashboard) and is deliberately not wired to anything yet — the next step is a
 number in front of someone, not a rule invented here.
+
+**Addition (2026-12-05, found while deploying the first version): the tag must
+not survive the repair.** The retroactive job copies the metadata of the entry
+it is repairing into every fact it creates, so a repaired raw fallback handed its
+own `metadata.extraction=raw-fallback` (and the `capture=auto` marker) to the
+facts it produced. The facts were healthy — they came out of a successful
+extraction — but the tag made `raw_repair.raw_fallback` count them forever, and
+`isExtractionPending` skips anything with a `source_content_ref`, so those
+entries could never be repaired again: the backlog grew and never drained. In
+production that accounted for every one of the 98 entries reported as raw
+fallbacks. Two changes follow from it:
+
+- `withExtractedMetadata` builds the metadata of a fact produced by extraction:
+  the parent's metadata plus `source_content`, **minus** `extraction` and
+  `capture`. Both describe the input of the extraction, never its output.
+- migration `00010` clears the leaked pair from stored rows. The condition is
+  the combination the write path never produces — the tag together with a
+  `source_content_ref` — because a piece that failed extraction has no
+  reference. It matches no row on a clean database.
+
+The lesson worth keeping: a number that only grows is not telemetry, it is a
+symptom. Comparing `raw_fallback` with `pending` is what exposed this — a
+repairable pile that stops being repairable shows up as a fixed count with a
+zero next to it.
