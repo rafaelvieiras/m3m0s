@@ -5,6 +5,19 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.0](https://github.com/rafaelvieiras/m3m0s/compare/v0.9.0...v0.10.0) (2026-12-05)
+
+
+### Features
+
+* **domains:** scope worktree sessions to their project and flag cross-domain duplicates ([2296437](https://github.com/rafaelvieiras/m3m0s/commit/2296437730b3423c0136a0f283945b96286a1b04))
+* **insights:** expose the extraction repair backlog ([e403c5c](https://github.com/rafaelvieiras/m3m0s/commit/e403c5c853a3cd8ef48129393d8ed3638536b56f))
+
+
+### Bug Fixes
+
+* **webui:** pass the locale tag to the repair card date ([7bc49b0](https://github.com/rafaelvieiras/m3m0s/commit/7bc49b0ed42390e9cccf26d40ad91f594ef97429))
+
 ## [0.9.0](https://github.com/rafaelvieiras/m3m0s/compare/v0.8.1...v0.9.0) (2026-12-05)
 
 
