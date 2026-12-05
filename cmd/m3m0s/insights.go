@@ -94,11 +94,23 @@ func printShadow(w io.Writer, f apitypes.ForgettingStats) {
 	}
 }
 
+// lastRepairRun renders the outcome of the last retroactive-extraction run
+// (#65) as a parenthetical, or "" when the job never ran.
+func lastRepairRun(r apitypes.RawRepair) string {
+	if r.LastRunAt == nil {
+		return ""
+	}
+	return fmt.Sprintf("; last run %s: %d repaired, %d failed",
+		r.LastRunAt.Local().Format("2006-01-02 15:04"), r.LastProcessed, r.LastFailed)
+}
+
 func printInsights(w io.Writer, ov apitypes.InsightsOverviewResponse, hy apitypes.HygieneResponse) {
 	t, f := ov.Totals, ov.Forgetting
 	p := func(format string, a ...any) { _, _ = fmt.Fprintf(w, format, a...) }
 	p("memories:      %d active, %d soft-deleted (%d stored)\n", t.Active, t.SoftDeleted, t.Total)
 	p("never read:    %d (%.1f%% of active)\n", t.NeverAccessed, t.NeverAccessedPct)
+	p("repair:        %d waiting (raw fallback %d, no durable facts %d)%s\n",
+		ov.RawRepair.Pending, ov.RawRepair.RawFallback, ov.RawRepair.NoDurableFacts, lastRepairRun(ov.RawRepair))
 	p("valid_until:   %d set, %d already past; %d pinned\n", t.WithValidUntil, t.Expired, t.Pinned)
 	p("kind:          %d extracted facts, %d raw\n", t.Extracted, t.Raw)
 	if len(ov.ByKind) > 0 {

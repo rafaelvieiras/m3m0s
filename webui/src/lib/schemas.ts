@@ -412,6 +412,18 @@ export const filterOverviewSchema = z.object({
 });
 export type FilterOverview = z.infer<typeof filterOverviewSchema>;
 
+// Retroactive-extraction backlog (#65): what still has to become a fact, what
+// is settled, and what the last repair run did. Absent on older servers.
+const rawRepairSchema = z.object({
+  pending: z.number(),
+  raw_fallback: z.number(),
+  no_durable_facts: z.number(),
+  last_run_at: z.iso.datetime({ offset: true }).optional(),
+  last_processed: z.number(),
+  last_failed: z.number(),
+});
+export type RawRepair = z.infer<typeof rawRepairSchema>;
+
 export const insightsOverviewSchema = z.object({
   generated_at: z.iso.datetime({ offset: true }),
   totals: z.object({
@@ -440,6 +452,7 @@ export const insightsOverviewSchema = z.object({
   forgetting: forgettingStatsSchema,
   // Absent on servers that predate the ingestion filter.
   filter: filterOverviewSchema.optional(),
+  raw_repair: rawRepairSchema.optional(),
 });
 export type InsightsOverview = z.infer<typeof insightsOverviewSchema>;
 

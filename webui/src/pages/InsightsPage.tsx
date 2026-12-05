@@ -40,6 +40,7 @@ import type {
   HygieneStatus,
   InsightsOverview,
   NoiseCriterion,
+  RawRepair,
   RetentionShadow,
 } from "@/lib/schemas";
 
@@ -160,6 +161,46 @@ function HealthSummary({ ov }: { ov: InsightsOverview }) {
   );
 }
 
+// RawRepairCard is the retroactive-extraction backlog (#65): memories that
+// never became facts, split into the ones the job will still repair and the
+// ones the model read and found nothing durable in. A growing "waiting" number
+// means the extraction provider is failing and captures are landing as text.
+function RawRepairCard({ r }: { r: RawRepair }) {
+  const { t } = useT();
+  const lastRun =
+    r.last_run_at === undefined
+      ? t("insights.rr.neverRan")
+      : t("insights.rr.lastRun", {
+          when: formatDateTime(r.last_run_at),
+          repaired: formatCount(r.last_processed),
+          failed: formatCount(r.last_failed),
+        });
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{t("insights.rr.title")}</CardTitle>
+        <CardDescription>{t("insights.rr.desc")}</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Tile label={t("insights.rr.pending")} value={formatCount(r.pending)} hint={t("insights.rr.pendingHint")} />
+          <Tile
+            label={t("insights.rr.rawFallback")}
+            value={formatCount(r.raw_fallback)}
+            hint={t("insights.rr.rawFallbackHint")}
+          />
+          <Tile
+            label={t("insights.rr.noFacts")}
+            value={formatCount(r.no_durable_facts)}
+            hint={t("insights.rr.noFactsHint")}
+          />
+        </div>
+        <p className="text-sm text-muted-foreground">{lastRun}</p>
+      </CardContent>
+    </Card>
+  );
+}
+
 // ── Overview ──
 
 function OverviewSection({ ov }: { ov: InsightsOverview }) {
@@ -205,6 +246,8 @@ function OverviewSection({ ov }: { ov: InsightsOverview }) {
           hint={t("insights.domainsCount", { count: ov.domain_count })}
         />
       </div>
+
+      {ov.raw_repair ? <RawRepairCard r={ov.raw_repair} /> : null}
 
       <div className="grid gap-4 md:grid-cols-2">
         <Section title={t("insights.ov.byAge")} description={t("insights.ov.byAgeDesc")}>

@@ -156,6 +156,16 @@ func (s *MemoryStore) InsightsOverviewExcluding(now time.Time, excludeSource str
 				out.Totals.InjectedRaw++
 			}
 		}
+		// Repair backlog (#65): repairable vs settled, plus who is waiting.
+		switch e.Metadata[metadataKeyExtraction] {
+		case metadataExtractionRawFallback:
+			out.RawRepair.RawFallback++
+		case metadataExtractionNoFacts:
+			out.RawRepair.NoDurableFacts++
+		}
+		if isExtractionPending(e) {
+			out.RawRepair.Pending++
+		}
 
 		ageDays := now.Sub(e.CreatedAt).Hours() / 24
 		for i, b := range ageBuckets {
@@ -225,6 +235,11 @@ func (s *MemoryStore) InsightsOverviewExcluding(now time.Time, excludeSource str
 	}
 
 	out.VectorsIndexed = s.vecs.len()
+	if at, processed, failed := s.RawRepairLastRun(); !at.IsZero() {
+		out.RawRepair.LastRunAt = &at
+		out.RawRepair.LastProcessed = processed
+		out.RawRepair.LastFailed = failed
+	}
 	out.Forgetting = s.ForgettingStats(now)
 	out.Filter = s.filterOverview()
 	return out

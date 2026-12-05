@@ -6,6 +6,7 @@ import (
 	"log"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/rafaelvieiras/m3m0s/internal/factkind"
@@ -45,17 +46,65 @@ func (s *MemoryStore) RunRetroactiveExtraction(ctx context.Context) (processed i
 		return 0, nil
 	}
 
+	failed := 0
 	for _, e := range s.pendingExtractionCandidates(retroExtractionBatchLimit) {
-		ok, err := s.retroExtractOne(ctx, e)
+		ok, fellBack, err := s.retroExtractOne(ctx, e)
 		if err != nil {
 			log.Printf("m3m0s: retroactive extraction failed for %s: %v", e.ID, err)
+			failed++
 			continue
+		}
+		if fellBack {
+			// Stored raw instead of facts: not repaired, stays a candidate.
+			failed++
 		}
 		if ok {
 			processed++
 		}
 	}
+	s.recordRawRepairRun(processed, failed)
 	return processed, nil
+}
+
+// rawRepairState is the outcome of the last retroactive-extraction run (#65,
+// item 3), reported by Insights so a burst of failed extractions is visible
+// instead of silent.
+type rawRepairState struct {
+	mu            sync.Mutex
+	lastRunAt     time.Time
+	lastProcessed int
+	lastFailed    int
+}
+
+func (s *MemoryStore) recordRawRepairRun(processed, failed int) {
+	s.rr.mu.Lock()
+	s.rr.lastRunAt = time.Now().UTC()
+	s.rr.lastProcessed = processed
+	s.rr.lastFailed = failed
+	s.rr.mu.Unlock()
+}
+
+// RawRepairLastRun reports the outcome of the last retroactive-extraction run
+// (zero time and zeros when the job never ran).
+func (s *MemoryStore) RawRepairLastRun() (at time.Time, processed, failed int) {
+	s.rr.mu.Lock()
+	defer s.rr.mu.Unlock()
+	return s.rr.lastRunAt, s.rr.lastProcessed, s.rr.lastFailed
+}
+
+// isExtractionPending reports whether one entry is a repair candidate: no
+// metadata.source_content_ref (the only signal for "never went through
+// extraction", D12/D13), not settled as no-durable-facts (D42) and not
+// soft-deleted — repairing something the user deleted would spend an LLM call
+// on a row the next hard delete removes.
+func isExtractionPending(e schema.Entry) bool {
+	if _, has := e.Metadata[metadataKeySourceContentRef]; has {
+		return false
+	}
+	if e.Metadata[metadataKeyExtraction] == metadataExtractionNoFacts {
+		return false
+	}
+	return !isSoftDeleted(e)
 }
 
 // pendingExtractionCandidates lists, from oldest (CreatedAt) to newest, up
@@ -70,12 +119,10 @@ func (s *MemoryStore) pendingExtractionCandidates(limit int) []schema.Entry {
 		// s.index holds the internal form (D21): extracted entries carry
 		// metadataKeySourceContentRef, no longer metadataKeySourceContent — the
 		// same signal as always ("already went through extraction"), only the key
-		// changed.
-		if _, has := e.Metadata[metadataKeySourceContentRef]; has {
+		// changed. isExtractionPending also drops settled (D42) and soft-deleted
+		// rows.
+		if !isExtractionPending(e) {
 			continue
-		}
-		if e.Metadata[metadataKeyExtraction] == metadataExtractionNoFacts {
-			continue // settled: the model found nothing durable (D42)
 		}
 		pending = append(pending, e)
 	}
@@ -110,7 +157,7 @@ func (s *MemoryStore) pendingExtractionCandidates(limit int) []schema.Entry {
 // window still exists between the check and the Delete just below.
 // Accepted as a known limitation of this first version of the job (see
 // docs/decisions/).
-func (s *MemoryStore) retroExtractOne(ctx context.Context, snapshot schema.Entry) (processedOK bool, err error) {
+func (s *MemoryStore) retroExtractOne(ctx context.Context, snapshot schema.Entry) (processedOK, fellBack bool, err error) {
 	// Boilerplate filter (#53): only raw entries that came from automatic
 	// capture, never pinned ones (see filteringApplies).
 	filtering := s.filter != nil && snapshot.Metadata[metadataKeyCapture] == metadataCaptureAuto &&
@@ -122,21 +169,24 @@ func (s *MemoryStore) retroExtractOne(ctx context.Context, snapshot schema.Entry
 		if strings.TrimSpace(kept) == "" {
 			// The whole entry was boilerplate: nothing to extract, nothing to keep.
 			if _, err := s.Delete(ctx, snapshot.ID); err != nil {
-				return false, fmt.Errorf("delete filtered original: %w", err)
+				return false, fellBack, fmt.Errorf("delete filtered original: %w", err)
 			}
-			return true, nil
+			return true, fellBack, nil
 		}
 		text = kept
 	}
 	pieces := s.extractPieces(ctx, text, snapshot.Domain)
+	// A piece that failed extraction is stored raw, so the memory is not
+	// repaired in this run (#65): the caller counts it as a failure.
+	fellBack = piecesHaveFallback(pieces)
 	if allNoFacts(pieces) {
 		// Nothing durable anywhere: keep the entry as is, but mark it so the next
 		// run does not pay for the same empty answer again (D42).
 		md := withMetadata(snapshot.Metadata, metadataKeyExtraction, metadataExtractionNoFacts)
 		if _, err := s.Update(ctx, snapshot.ID, UpdatePatch{Metadata: &md}, time.Now()); err != nil {
-			return false, fmt.Errorf("mark no-durable-facts: %w", err)
+			return false, fellBack, fmt.Errorf("mark no-durable-facts: %w", err)
 		}
-		return false, nil
+		return false, fellBack, nil
 	}
 	if !anyExtracted(pieces) {
 		// No piece yielded real extraction, not even partial — deleting and
@@ -144,7 +194,7 @@ func (s *MemoryStore) retroExtractOne(ctx context.Context, snapshot schema.Entry
 		// none more with source_content) and would only cost the original ID plus
 		// any related_to that pointed to it. It stays a candidate for the next run
 		// without touching anything (D18).
-		return false, nil
+		return false, fellBack, nil
 	}
 
 	// Direct read of the index (not s.Get): this is only an internal
@@ -158,10 +208,10 @@ func (s *MemoryStore) retroExtractOne(ctx context.Context, snapshot schema.Entry
 	current, ok := s.index[snapshot.ID]
 	s.mu.RUnlock()
 	if !ok {
-		return false, nil
+		return false, fellBack, nil
 	}
 	if !current.UpdatedAt.Equal(snapshot.UpdatedAt) {
-		return false, nil
+		return false, fellBack, nil
 	}
 
 	// Delete the original entry BEFORE inserting the extracted facts —
@@ -176,7 +226,7 @@ func (s *MemoryStore) retroExtractOne(ctx context.Context, snapshot schema.Entry
 	// as Add's fallback when extraction fails, D12 item 5) — it never loses
 	// the memory because of a failure in the middle of the loop.
 	if _, err := s.Delete(ctx, snapshot.ID); err != nil {
-		return false, fmt.Errorf("delete original: %w", err)
+		return false, fellBack, fmt.Errorf("delete original: %w", err)
 	}
 
 	baseIn := AddInput{
@@ -242,12 +292,12 @@ func (s *MemoryStore) retroExtractOne(ctx context.Context, snapshot schema.Entry
 				if _, restoreErr := s.addOne(ctx, snapshot.Content, restoreIn, time.Now()); restoreErr != nil {
 					log.Printf("m3m0s: retroactive extraction: failed to restore %s after addOne failed: %v", snapshot.ID, restoreErr)
 				}
-				return false, fmt.Errorf("addOne: %w", err)
+				return false, fellBack, fmt.Errorf("addOne: %w", err)
 			}
 		}
 	}
 
-	return true, nil
+	return true, fellBack, nil
 }
 
 // idPrefixOf extracts the prefix of an ID generated by idgen.New

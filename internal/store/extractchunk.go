@@ -104,6 +104,19 @@ func anyExtracted(pieces []extractedPiece) bool {
 	return false
 }
 
+// piecesHaveFallback says whether at least 1 piece failed extraction and will
+// therefore be stored raw instead of as facts (D12 item 5, D40). The
+// retroactive job counts such a memory as a failed repair: it stays a
+// candidate for the next run (#65).
+func piecesHaveFallback(pieces []extractedPiece) bool {
+	for _, p := range pieces {
+		if !p.extracted && !p.noFacts {
+			return true
+		}
+	}
+	return false
+}
+
 // extractPieces splits content into pieces of up to extractionChunkSize
 // characters (splitForExtraction) and calls s.extractor.Extract on each,
 // concurrently — in the same spirit as internal/extract.Extractor already

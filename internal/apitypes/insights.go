@@ -49,6 +49,31 @@ type InsightsTotals struct {
 	InjectedRaw int `json:"injected_raw"`
 }
 
+// RawRepair is the backlog of the retroactive-extraction job (#65, item 3):
+// how many memories never became facts and are still waiting for a repair,
+// how many were settled for good, and what the last run did. Without it a
+// burst of failed extractions is invisible — the entries simply stop being
+// facts and nothing reports the loss.
+type RawRepair struct {
+	// Pending counts active memories that never went through extraction and
+	// are not settled: the candidates the job will pick next, oldest first.
+	Pending int `json:"pending"`
+	// RawFallback counts memories stored raw because extraction failed (D40).
+	// Each one is either pending or was repaired without losing the tag.
+	RawFallback int `json:"raw_fallback"`
+	// NoDurableFacts counts memories kept raw because the model found nothing
+	// durable in them (D42). They are settled: no run will pick them again.
+	NoDurableFacts int `json:"no_durable_facts"`
+	// LastRunAt is when the job last ran with an extractor configured; empty
+	// when it never ran.
+	LastRunAt *time.Time `json:"last_run_at,omitempty"`
+	// LastProcessed/LastFailed are the outcome of that run: memories replaced
+	// by extracted facts, and pieces whose extraction failed (they stay
+	// candidates for the next run).
+	LastProcessed int `json:"last_processed"`
+	LastFailed    int `json:"last_failed"`
+}
+
 // InsightsText summarizes the length of the stored text, in characters.
 type InsightsText struct {
 	AvgChars    float64 `json:"avg_chars"`
@@ -141,6 +166,8 @@ type InsightsOverviewResponse struct {
 	VectorsIndexed int             `json:"vectors_indexed"`
 	Forgetting     ForgettingStats `json:"forgetting"`
 	Filter         FilterOverview  `json:"filter"`
+	// RawRepair is the retroactive-extraction backlog (#65).
+	RawRepair RawRepair `json:"raw_repair"`
 	// Ingest is the durable ingest queue (D40); nil when unavailable.
 	Ingest *IngestOverview `json:"ingest,omitempty"`
 }
