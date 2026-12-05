@@ -5,6 +5,13 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.0](https://github.com/rafaelvieiras/m3m0s/compare/v0.8.1...v0.9.0) (2026-12-05)
+
+
+### Features
+
+* **recall:** injection hygiene — raw fallbacks, diversity, cancelled reads (D60–D62) ([fc929b7](https://github.com/rafaelvieiras/m3m0s/commit/fc929b7c165411d2d2bf003983a8eef777c8850e))
+
 ## [0.8.1](https://github.com/rafaelvieiras/m3m0s/compare/v0.8.0...v0.8.1) (2026-11-06)
 
 
