@@ -480,6 +480,18 @@ const (
 	// MetadataExtractionNoFacts is the value above that marks a raw fallback
 	// with no recall value (D42); injection skips it (D60).
 	MetadataExtractionNoFacts = "no-durable-facts"
+	// MetadataKeyOriginDomain keeps the domain the client derived from its
+	// working directory when the server-side rule replaced it with the project
+	// it belongs to (a worktree instance, #54). Provenance only: it never
+	// scopes dedup or recall.
+	MetadataKeyOriginDomain = "origin_domain"
+	// MetadataKeyDuplicateOfCandidate marks a memory whose closest match lives
+	// in another domain (#54): a human decides whether it is a global rule or a
+	// fact that simply belongs to both projects. Never merged automatically.
+	MetadataKeyDuplicateOfCandidate = "duplicate_of_candidate"
+	// MetadataKeyDuplicateOfSimilarity is the cosine similarity of that match,
+	// rendered with 3 decimals.
+	MetadataKeyDuplicateOfSimilarity = "duplicate_of_similarity"
 )
 
 // BuildContextBlock builds the markdown ready for prompt injection, in the

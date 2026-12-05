@@ -174,6 +174,7 @@ type MemoryStore struct {
 	// externalizeCanceled counts source-blob reads dropped because the caller
 	// went away (D62): they are not errors, but the rate is worth seeing.
 	externalizeCanceled atomic.Int64
+	rr                  rawRepairState // retroactive-extraction backlog (#65)
 }
 
 // DB returns the underlying *sqlstore.DB (D28) — used by
@@ -879,6 +880,11 @@ func (s *MemoryStore) addOne(ctx context.Context, content string, in AddInput, n
 	band := "none"
 	if candidate != nil {
 		band = similarityBand(similarity)
+		if band == "dedup" && numbersConflict(candidate.Content, content) {
+			// Same wording, different quantities or identifiers: two facts, not a
+			// paraphrase (#54, item 4). Merging would silently keep one number.
+			band = "related"
+		}
 	}
 
 	var entry schema.Entry
@@ -901,6 +907,23 @@ func (s *MemoryStore) addOne(ctx context.Context, content string, in AddInput, n
 		setProvenance(&entry, in.Model, in.Project)
 		if id, ok := s.findOverridden(ctx, entry, contentVec, now); ok {
 			entry.Metadata = withOverrides(entry.Metadata, id)
+		}
+		// Cross-domain duplicate (#54, item 2): the same fact captured in another
+		// project is flagged for a human, never merged — it may legitimately belong
+		// to both, or be a global rule that was captured twice.
+		// The built-in docs are not the user's memory: a chunk that repeats a
+		// sentence of the documentation in another domain is not a duplicate
+		// anyone needs to review.
+		if threshold := flagThreshold(); threshold > 0 && contentVec != nil && entry.Source != builtinDocsSource {
+			other, sim, err := s.crossDomainCandidate(ctx, contentVec, entry.Domain, entry.ProjectValue(), now)
+			if err != nil {
+				return AddedEntry{}, err
+			}
+			if other != nil && sim >= threshold && !numbersConflict(other.Content, entry.Content) {
+				if err := s.flagCrossDomainDuplicate(ctx, &entry, other, sim, now); err != nil {
+					return AddedEntry{}, err
+				}
+			}
 		}
 		if band == "related" {
 			if err := s.linkRelated(ctx, &entry, candidate, now); err != nil {

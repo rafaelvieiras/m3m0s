@@ -103,7 +103,7 @@ func RunSessionStart(ctx context.Context, payload Payload, deps Deps) {
 	}
 
 	c := deps.NewClient(baseURL, apiKey)
-	domain := deps.Domain(payload.Cwd)
+	domain := deps.Domain(payload.Cwd).Domain
 
 	ctx, cancel := context.WithTimeout(ctx, sessionStartTimeout)
 	defer cancel()

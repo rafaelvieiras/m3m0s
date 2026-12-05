@@ -32,15 +32,15 @@ func TestRecentHookFailuresIgnoresInfoLines(t *testing.T) {
 
 func TestHookDomainOverride(t *testing.T) {
 	t.Setenv("M3M0S_HOOK_DOMAIN", "personal:agent")
-	if got := hookDomainFromCwd("/some/where"); got != "personal:agent" {
+	if got := hookDomainFromCwd("/some/where"); got.Domain != "personal:agent" {
 		t.Errorf("override = %q", got)
 	}
 	t.Setenv("M3M0S_HOOK_DOMAIN", "Not Valid")
-	if got := hookDomainFromCwd("/some/where"); got != "code:where" {
+	if got := hookDomainFromCwd("/some/where"); got.Domain != "code:where" {
 		t.Errorf("invalid override must fall back, got %q", got)
 	}
 	t.Setenv("M3M0S_HOOK_DOMAIN", "")
-	if got := hookDomainFromCwd("/some/where"); got != "code:where" {
+	if got := hookDomainFromCwd("/some/where"); got.Domain != "code:where" {
 		t.Errorf("default = %q", got)
 	}
 }

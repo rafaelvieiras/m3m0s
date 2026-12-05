@@ -90,11 +90,20 @@ type Payload struct {
 	Prompt string `json:"prompt"`
 }
 
+// DomainInfo is what the hook derives from the working directory: the domain
+// that scopes the capture, and — when the cwd is not the project itself (a
+// worktree instance, #54) — the domain the cwd alone would have produced,
+// kept as provenance in metadata.origin_domain.
+type DomainInfo struct {
+	Domain string
+	Origin string
+}
+
 // DomainFunc derives the domain from the cwd received in the payload.
 // cmd/m3m0s injects the same sanitization rule `m3m0s watch` already uses
 // (D11), to keep domain inference identical across the two automatic
 // capture mechanisms (D14, item 4).
-type DomainFunc func(cwd string) string
+type DomainFunc func(cwd string) DomainInfo
 
 // Deps groups Run's injectable dependencies, so the whole pipeline can be
 // tested without touching real stdin/filesystem/network.
@@ -210,7 +219,8 @@ func Run(ctx context.Context, stdin io.Reader, deps Deps) {
 		return
 	}
 
-	domain := deps.Domain(payload.Cwd)
+	dinfo := deps.Domain(payload.Cwd)
+	domain := dinfo.Domain
 	model := transcriptModel(messages)
 	project := project.Resolve(deps.Getenv, deps.HomeDir, payload.Cwd)
 	now := time.Now()
@@ -231,6 +241,11 @@ func Run(ctx context.Context, stdin io.Reader, deps Deps) {
 	}
 	for i, chunk := range chunks {
 		req := apitypes.AddRequest{Content: chunk, Domain: domain, Source: captureSource(deps.Getenv), Model: model, Project: project, Capture: true}
+		if dinfo.Origin != "" {
+			// Provenance (#54): the disposable directory the session ran in. The
+			// domain is the project, so dedup and recall scope correctly.
+			req.Metadata = map[string]string{apitypes.MetadataKeyOriginDomain: dinfo.Origin}
+		}
 		var sendErr error
 		if down {
 			sendErr = errors.New("server unavailable")

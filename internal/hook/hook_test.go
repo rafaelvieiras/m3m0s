@@ -64,7 +64,7 @@ func testDeps(t *testing.T, home string, srv *httptest.Server) (Deps, *bytes.Buf
 		Stderr:  &stderr,
 		HomeDir: home,
 		Getenv:  func(k string) string { return env[k] },
-		Domain:  func(cwd string) string { return "code:" + filepath.Base(cwd) },
+		Domain:  func(cwd string) DomainInfo { return DomainInfo{Domain: "code:" + filepath.Base(cwd)} },
 		NewClient: func(baseURL, apiKey string) *client.Client {
 			return client.New(baseURL, apiKey)
 		},
@@ -277,7 +277,7 @@ func TestRunMissingCredentialsSkipsSendAndLogs(t *testing.T) {
 		Stderr:  &stderr,
 		HomeDir: home,
 		Getenv:  func(string) string { return "" }, // no env and no hook.env in home
-		Domain:  func(cwd string) string { return "code:" + filepath.Base(cwd) },
+		Domain:  func(cwd string) DomainInfo { return DomainInfo{Domain: "code:" + filepath.Base(cwd)} },
 		NewClient: func(baseURL, apiKey string) *client.Client {
 			return client.New(baseURL, apiKey)
 		},
@@ -506,5 +506,39 @@ func TestParseLineAcceptsPiMessageLines(t *testing.T) {
 		if _, ok := ParseLine([]byte(l)); ok {
 			t.Fatalf("must be skipped: %s", l)
 		}
+	}
+}
+
+// A worktree session must capture into the project's domain and keep the
+// instance it ran in as provenance (#54).
+func TestRunSendsOriginDomainWhenTheCwdIsAWorktree(t *testing.T) {
+	fake := &fakeServe{}
+	srv := fake.server()
+	defer srv.Close()
+
+	dir := t.TempDir()
+	transcript := filepath.Join(dir, "session.jsonl")
+	writeTranscript(t, transcript,
+		`{"type":"user","message":{"role":"user","content":"worktree question"}}`,
+	)
+
+	home := t.TempDir()
+	deps, stderr := testDeps(t, home, srv)
+	deps.Domain = func(string) DomainInfo {
+		return DomainInfo{Domain: "code:acme", Origin: "code:pi-worktree-52f2bd17-s0-0"}
+	}
+
+	stdin := bytes.NewReader(payloadJSON(t, "sess-wt", transcript, "/home/u/worktrees/acme/pi-worktree-52f2bd17-s0-0"))
+	Run(context.Background(), stdin, deps)
+
+	if fake.callCount() != 1 {
+		t.Fatalf("expected 1 POST, got %d (stderr: %s)", fake.callCount(), stderr.String())
+	}
+	req := fake.lastRequest()
+	if req.Domain != "code:acme" {
+		t.Errorf("Domain = %q, want code:acme", req.Domain)
+	}
+	if got := req.Metadata[apitypes.MetadataKeyOriginDomain]; got != "code:pi-worktree-52f2bd17-s0-0" {
+		t.Errorf("metadata.origin_domain = %q, want the worktree instance", got)
 	}
 }

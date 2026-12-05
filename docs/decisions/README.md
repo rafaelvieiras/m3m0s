@@ -76,6 +76,9 @@ A lightweight decision log (the equivalent of ADRs, without the heavy format yet
 | D60 | Raw fallbacks stay out of injection | Accepted | [D60-raw-fallbacks-out-of-injection.md](D60-raw-fallbacks-out-of-injection.md) |
 | D61 | An injected block carries distinct facts | Accepted | [D61-injection-diversity.md](D61-injection-diversity.md) |
 | D62 | A cancelled read is not an error | Accepted | [D62-cancelled-reads-are-not-errors.md](D62-cancelled-reads-are-not-errors.md) |
+| D63 | A worktree session scopes to its project | Accepted | [D63-worktree-domains-scope-to-the-project.md](D63-worktree-domains-scope-to-the-project.md) |
+| D64 | A duplicate in another domain is flagged, never merged | Accepted | [D64-cross-domain-duplicates-are-flagged.md](D64-cross-domain-duplicates-are-flagged.md) |
+| D65 | The repair backlog is a number, not a log line | Accepted | [D65-the-repair-backlog-is-visible.md](D65-the-repair-backlog-is-visible.md) |
 | A6 | Embeddings provider | Closed (16 Jul 2026) | [A6-embeddings-provider.md](A6-embeddings-provider.md) |
 | A7 | `metadata.source_content` duplicates the original text per extracted fact | Closed (16 Jul 2026), see [D21](D21-deduplicated-source-blob-store.md) | [A7-source-content-duplication.md](A7-source-content-duplication.md) |
 | A8 | Phase 7 (light KG + temporal fact) | Closed (16 Jul 2026), see [D15](D15-light-kg-temporal-fact.md) | [A8-light-kg-temporal-fact.md](A8-light-kg-temporal-fact.md) |

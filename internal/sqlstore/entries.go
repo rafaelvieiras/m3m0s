@@ -137,6 +137,23 @@ func (db *DB) UpdateMetadata(ctx context.Context, id string, metadata map[string
 	return nil
 }
 
+// UpdateDomain rewrites the domain (and its category) plus metadata_json of an
+// existing entry, without touching the content, the embedding or created_at.
+// Used by the domain remap (D63), which moves historical entries to the
+// project they belong to and must not re-embed them.
+func (db *DB) UpdateDomain(ctx context.Context, id, domain, domainCategory string, metadata map[string]string, updatedAt time.Time) error {
+	metadataJSON, err := json.Marshal(metadata)
+	if err != nil {
+		return fmt.Errorf("marshal metadata: %w", err)
+	}
+	_, err = db.sql.ExecContext(ctx, `UPDATE entries SET domain = ?, domain_category = ?, metadata_json = ?, updated_at = ? WHERE id = ?`,
+		domain, domainCategory, string(metadataJSON), updatedAt.UTC().Format(timeLayout), id)
+	if err != nil {
+		return fmt.Errorf("update domain %s: %w", id, err)
+	}
+	return nil
+}
+
 // DeleteEntry removes 1 row by ID. A missing ID is not an error (same
 // semantics as chromem's Collection.Delete) — the caller decides the
 // meaning of "0 rows affected".

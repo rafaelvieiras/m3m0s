@@ -358,6 +358,22 @@ func (c *Client) Restore(ctx context.Context, id string) (apitypes.RestoreRespon
 }
 
 // Health calls GET /health.
+// Domains lists every domain with its counts (GET /api/v1/domains, #54).
+func (c *Client) Domains(ctx context.Context) (apitypes.DomainsResponse, error) {
+	var out apitypes.DomainsResponse
+	err := c.do(ctx, http.MethodGet, "/api/v1/domains", nil, nil, &out)
+	return out, err
+}
+
+// RemapDomain moves the entries of one domain to another
+// (POST /api/v1/domains/remap, #54). DryRun reports without changing anything.
+func (c *Client) RemapDomain(ctx context.Context, from, to string, dryRun bool) (apitypes.RemapDomainResponse, error) {
+	var out apitypes.RemapDomainResponse
+	err := c.do(ctx, http.MethodPost, "/api/v1/domains/remap", nil,
+		apitypes.RemapDomainRequest{From: from, To: to, DryRun: dryRun}, &out)
+	return out, err
+}
+
 func (c *Client) Health(ctx context.Context) error {
 	return c.do(ctx, http.MethodGet, "/health", nil, nil, nil)
 }

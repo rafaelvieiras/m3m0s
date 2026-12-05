@@ -147,6 +147,18 @@ present: entries never classified (everything stored before D38) read as `other`
 those. Both keys are reserved in `metadata`; set the kind with `memory_update`, not with
 `metadata`. `pinned` is independent of `kind`.
 
+Two keys record where a memory came from and what it may duplicate, both written by the
+server and never by the caller:
+
+- `metadata.origin_domain` (D63): the domain a client derived from its working directory
+  when the server used a different one. Today only the capture hook sets it, for a session
+  that ran inside a worktree instance: the entry is scoped to the project and this key keeps
+  the instance. Provenance only — it never scopes dedup or recall.
+- `metadata.duplicate_of_candidate` and `metadata.duplicate_of_similarity` (D64): the closest
+  memory in **another** domain, when cosine is at or above the flag threshold. Neither memory
+  is merged or changed; the flag exists so a human (or the review queue) can decide whether
+  it is a global rule or a fact that belongs to both projects.
+
 ## Context block format (search)
 
 Markdown ready to inject into a prompt — the `contextBlock` field in every
@@ -721,6 +733,7 @@ Enabled in `m3m0s serve` by config, not per request — the same pattern
 | `M3M0S_EXTRACT_TIMEOUT` | — | `45s` | No. Per-request HTTP timeout and total budget of one extraction piece across its attempts (Go duration, e.g. `60s`). A piece that exceeds it is stored raw and repaired later by `retroactive-extraction` |
 | `M3M0S_EXTRACT_FALLBACK_MODEL` | — | empty (off) | No. Model for the retry attempt when the primary times out or fails; the primary then uses at most 60% of the budget |
 | `M3M0S_INGEST_WORKERS` | — | `2` | No. Workers draining the durable ingest queue (D40) |
+| `M3M0S_DEDUP_FLAG_THRESHOLD` | — | `0.93` | No. Cosine floor for flagging a duplicate found in **another** domain (D64). Such a pair is never merged: the new memory gets `metadata.duplicate_of_candidate`/`duplicate_of_similarity` and a human decides. `off` or `0` disables the flag |
 | `M3M0S_INGEST_QUEUE_MAX` | — | `5000` | No. Open (pending + running) operations above which `POST /memories` answers `503` with `Retry-After` |
 
 Applies to both entry points that generate memory — `memory_add` (direct) and
@@ -1209,6 +1222,8 @@ counted). All lists may be empty, never missing.
   "domain_count": 66,
   "top_domains": [{"domain": "code:proj", "count": 28625, "never_accessed": 27700, "expired": 3100}],
   "vectors_indexed": 77253,
+  "raw_repair": {"pending": 3, "raw_fallback": 3, "no_durable_facts": 23,
+                 "last_run_at": "2026-12-05T18:10:00Z", "last_processed": 25, "last_failed": 0},
   "filter": {"mode": "default", "rules_version": 1,
              "rules": [{"id": "diff-trivia-fact", "scope": "fact", "action": "tag",
                         "seen": 120, "dropped": 0, "tagged": 7}]},
@@ -1230,6 +1245,13 @@ counted). All lists may be empty, never missing.
 (D42) — audit material kept on purpose, excluded from injection since D60 — and
 `injected_raw` the subset that reached a model before that change, so the class
 stays measurable instead of silently mixed with real facts.
+
+`raw_repair` is the backlog of the retroactive-extraction job (D65): `pending` is
+what the next runs will pick up (active, never extracted, not settled), split into
+`raw_fallback` (extraction failed, still repairable) and `no_durable_facts`
+(settled, kept for audit). `last_run_at`/`last_processed`/`last_failed` describe the
+last run; a memory whose extraction fell back to raw counts as failed, because it
+was not repaired.
 
 Totals other than `total` and `soft_deleted` count active (not soft-deleted) memories.
 `by_age` buckets are 0-7, 8-30, 31-60, 61-90, 91-180, 181-365 days and over a year;
@@ -1314,6 +1336,37 @@ Poll `GET /insights/hygiene` for `status` (`phase`, `done`/`total`).
 
 Tuning (environment): `M3M0S_INSIGHTS_CPU_PERCENT` (duty cycle while the job runs,
 default `60`) and `M3M0S_INSIGHTS_MAX_MINUTES` (wall-clock limit, default `30`).
+
+## Domains (D63)
+
+A domain scopes dedup, recall and the statistics — it is the project, not the directory.
+Two tools keep it honest:
+
+### `GET /api/v1/domains` · `m3m0s domains list`
+
+```json
+{"domains": [{"domain": "code:proj", "count": 28625, "soft_deleted": 210,
+              "oldest": "2026-07-18T12:00:00Z", "newest": "2026-12-05T18:00:00Z"}]}
+```
+
+Every domain with its active count, the soft-deleted memories that still belong to it, and
+the date range. Sorted by count, descending.
+
+### `POST /api/v1/domains/remap` · `m3m0s domains remap`
+
+```json
+{"from": "code:pi-worktree-52f2bd17-s0-0", "to": "code:proj", "dry_run": true}
+→ {"from": "...", "to": "...", "dry_run": true, "matched": 41, "moved": 0}
+```
+
+Moves every memory of `from` to `to` (`200` with `matched`/`moved`; `400 invalid_domain`,
+`400 same_domain`). The old domain is kept in `metadata.origin_domain` of each moved memory
+(unless it already has one: the first origin wins), content/embedding/`created_at` are
+untouched, and no embedding call is made. Soft-deleted memories move too — a restore must not
+recreate the old domain. `dry_run` reports without changing anything.
+
+Why it is a tool and not a rule: a domain derived from a worktree instance is named after a
+uuid, so nothing in the row says which project it belongs to (D63).
 
 ## Fact nature / `kind` (D38)
 

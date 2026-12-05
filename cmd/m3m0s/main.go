@@ -38,6 +38,8 @@ func main() {
 		err = runEmbedding(ctx, os.Args[2:])
 	case "insights":
 		err = runInsights(ctx, os.Args[2:])
+	case "domains":
+		err = runDomains(ctx, os.Args[2:])
 	case "kind":
 		err = runKind(ctx, os.Args[2:])
 	case "maintenance":
@@ -92,6 +94,7 @@ commands:
   embedding runtime embedding config and re-embedding (show|set|estimate|reembed)
   insights memory health summary: totals, forgetting outlook, last hygiene analysis (show)
   kind     fact nature tag: labelling sample, agreement report, backfill (sample|report|backfill)
+  domains  domain inventory and remap of wrongly derived domains (list|remap)
   maintenance offline repair jobs on the data directory (redact-scan)
   filter   ingestion boilerplate rules: replay them over stored text without writing (replay)
   project  maps directories to project scopes (show|list|set|unset)
@@ -107,7 +110,7 @@ commands:
   delete        moves a memory to the trash (restorable); --purge removes it for good
 
 "watch", "hook", "add", "search", "recent", "stats", "update", "get",
-"forget-sweep", "restore", "delete", "embedding", "insights" and "kind" talk to an already running "serve" via M3M0S_URL
+"forget-sweep", "restore", "delete", "embedding", "insights", "kind" and "domains" talk to an already running "serve" via M3M0S_URL
 (default http://localhost:19234) and M3M0S_API_KEY. "maintenance" opens the data directory
 (--data / M3M0S_DATA_DIR) directly instead.
 

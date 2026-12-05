@@ -108,7 +108,7 @@ func sessionStartDeps(home string, srv *httptest.Server, stdout, stderr *bytes.B
 		Stderr:  stderr,
 		HomeDir: home,
 		Getenv:  func(k string) string { return env[k] },
-		Domain:  func(cwd string) string { return "code:" + filepath.Base(cwd) },
+		Domain:  func(cwd string) DomainInfo { return DomainInfo{Domain: "code:" + filepath.Base(cwd)} },
 		NewClient: func(baseURL, apiKey string) *client.Client {
 			return client.New(baseURL, apiKey)
 		},
@@ -303,7 +303,7 @@ func TestRunSessionStartSkipsSilentlyWithoutCredentials(t *testing.T) {
 		Stderr:  &stderr,
 		HomeDir: t.TempDir(),
 		Getenv:  func(string) string { return "" },
-		Domain:  func(cwd string) string { return "code:" + filepath.Base(cwd) },
+		Domain:  func(cwd string) DomainInfo { return DomainInfo{Domain: "code:" + filepath.Base(cwd)} },
 		NewClient: func(baseURL, apiKey string) *client.Client {
 			return client.New(baseURL, apiKey)
 		},

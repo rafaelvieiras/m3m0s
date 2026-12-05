@@ -11,6 +11,7 @@ import (
 
 	"github.com/rafaelvieiras/m3m0s/internal/client"
 	"github.com/rafaelvieiras/m3m0s/internal/hook"
+	"github.com/rafaelvieiras/m3m0s/internal/project"
 	"github.com/rafaelvieiras/m3m0s/internal/schema"
 )
 
@@ -62,15 +63,26 @@ func runHookClaudeCode(ctx context.Context, promptInject bool) error {
 	return nil
 }
 
-// hookDomainFromCwd derives code:<basename(cwd)> — the same
+// hookDomainFromCwd derives the code:<name> domain — the same
 // sanitizeDomainInstance rule already used by `m3m0s watch` (D11), reused
 // here without duplication (D14, item 4: same domain inference across the
 // project's two automatic capture mechanisms).
-func hookDomainFromCwd(cwd string) string {
+//
+// A worktree instance (#54) scopes to its project instead of itself: the
+// instance directory is named after a uuid, so using it as the domain turned
+// every disposable checkout into a new project — 27 of them, one per day, in
+// one real memory. The instance name is kept in MetadataKeyOriginDomain.
+func hookDomainFromCwd(cwd string) hook.DomainInfo {
 	// Clients with no meaningful working directory (e.g. Hermes agents, D50)
 	// pin the domain with M3M0S_HOOK_DOMAIN.
 	if d := schema.CanonicalDomain(strings.TrimSpace(os.Getenv("M3M0S_HOOK_DOMAIN"))); d != "" && schema.ValidateDomain(d) == nil {
-		return d
+		return hook.DomainInfo{Domain: d}
 	}
-	return "code:" + sanitizeDomainInstance(filepath.Base(cwd))
+	instanceDomain := "code:" + sanitizeDomainInstance(filepath.Base(cwd))
+	if proj, _, ok := project.WorktreeProject(cwd); ok {
+		if d := "code:" + sanitizeDomainInstance(proj); schema.ValidateDomain(d) == nil {
+			return hook.DomainInfo{Domain: d, Origin: instanceDomain}
+		}
+	}
+	return hook.DomainInfo{Domain: instanceDomain}
 }

@@ -150,6 +150,24 @@ func (v *vecIndex) upsert(id, domain string, vec []float32) {
 	v.rowOf[id] = row
 }
 
+// setDomain re-points the vector row of id to another domain without touching
+// the vector (D63): a domain remap moves thousands of memories and must not
+// pay for one embedding call per entry.
+func (v *vecIndex) setDomain(id, domain string) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	row, ok := v.rowOf[id]
+	if !ok {
+		return
+	}
+	code, known := v.domainN[domain]
+	if !known {
+		code = uint32(len(v.domainN))
+		v.domainN[domain] = code
+	}
+	v.domains[row] = code
+}
+
 func (v *vecIndex) remove(id string) {
 	v.mu.Lock()
 	defer v.mu.Unlock()

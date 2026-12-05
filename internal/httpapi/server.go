@@ -131,6 +131,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/embedding-config/reembed", s.withAuth(s.handleReembedStatus))
 	mux.HandleFunc("POST /api/v1/embedding-config/reembed", s.withAuth(s.handleReembedStart))
 	mux.HandleFunc("DELETE /api/v1/embedding-config/reembed", s.withAuth(s.handleReembedCancel))
+	mux.HandleFunc("GET /api/v1/domains", s.withAuth(s.handleDomainsList))
+	mux.HandleFunc("POST /api/v1/domains/remap", s.withAuth(s.handleDomainsRemap))
 	mux.HandleFunc("GET /api/v1/insights/overview", s.withAuth(s.handleInsightsOverview))
 	mux.HandleFunc("GET /api/v1/insights/hygiene", s.withAuth(s.handleInsightsHygiene))
 	mux.HandleFunc("POST /api/v1/insights/hygiene/run", s.withAuth(s.handleInsightsHygieneRun))

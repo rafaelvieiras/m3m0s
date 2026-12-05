@@ -119,7 +119,7 @@ func RunPromptSearch(ctx context.Context, payload Payload, deps Deps) {
 	// the plain floor.
 	own := ""
 	if deps.Domain != nil {
-		own = deps.Domain(payload.Cwd)
+		own = deps.Domain(payload.Cwd).Domain
 	}
 	foreignFloor := floor
 	if strings.HasPrefix(own, "code:") && deps.Getenv("M3M0S_PROMPT_FOREIGN_BOOST") != "off" {
