@@ -37,3 +37,18 @@ func TestHookDomainFromCwdExplicitOverride(t *testing.T) {
 		t.Fatalf("got %+v, want the override and no origin", got)
 	}
 }
+
+// A subagent that runs in a scratch directory (agent-<hash>) has no project in
+// its path. The capture lands in the "agent" bucket and keeps the directory
+// name in origin_domain, instead of creating a new domain per run.
+func TestHookDomainFromCwdScratchAgentDir(t *testing.T) {
+	t.Setenv("M3M0S_HOOK_DOMAIN", "")
+
+	got := hookDomainFromCwd("/tmp/agent-ac13704f4d577a4e0")
+	if got.Domain != "code:agent" {
+		t.Fatalf("Domain = %q, want code:agent", got.Domain)
+	}
+	if got.Origin != "code:agent-ac13704f4d577a4e0" {
+		t.Fatalf("Origin = %q, want the scratch directory", got.Origin)
+	}
+}

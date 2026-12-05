@@ -75,3 +75,64 @@ func TestWorktreeProject(t *testing.T) {
 		})
 	}
 }
+
+// A subagent that runs in a scratch directory gets `agent-<hash>` (or
+// `sub-<hash>`) as its working directory name. Nothing in that name points at
+// a project, so with the basename-as-domain rule every subagent run became its
+// own project: 22 domains and 524 memories in one production instance, holding
+// content that clearly belongs to real projects (#54 follow-up).
+func TestWorktreeProjectScratchAgentDirectory(t *testing.T) {
+	cases := []struct {
+		name     string
+		cwd      string
+		project  string
+		instance string
+		ok       bool
+	}{
+		{
+			name:     "agent scratch dir under the temp root",
+			cwd:      "/tmp/agent-ac13704f4d577a4e0",
+			project:  "agent",
+			instance: "agent-ac13704f4d577a4e0",
+			ok:       true,
+		},
+		{
+			name:     "sub scratch dir under /var/tmp",
+			cwd:      "/var/tmp/sub-1a2b3c4d5e6f7a8b",
+			project:  "sub",
+			instance: "sub-1a2b3c4d5e6f7a8b",
+			ok:       true,
+		},
+		{
+			// The parent names the project: <project>/agent-<hash> is a session
+			// directory inside that project, not a scratch dir.
+			name:     "agent dir inside a project",
+			cwd:      "/home/u/repos/acme/agent-ac13704f4d577a4e0",
+			project:  "acme",
+			instance: "agent-ac13704f4d577a4e0",
+			ok:       true,
+		},
+		{
+			// Not a hash: a real directory that happens to start with agent-.
+			name: "agent dir without a hash",
+			cwd:  "/home/u/repos/acme/agent-tools",
+			ok:   false,
+		},
+		{
+			name: "plain repository",
+			cwd:  "/home/u/repos/acme",
+			ok:   false,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			projectName, instance, ok := WorktreeProject(tc.cwd)
+			if ok != tc.ok {
+				t.Fatalf("ok = %v, want %v", ok, tc.ok)
+			}
+			if projectName != tc.project || instance != tc.instance {
+				t.Fatalf("got (%q, %q), want (%q, %q)", projectName, instance, tc.project, tc.instance)
+			}
+		})
+	}
+}

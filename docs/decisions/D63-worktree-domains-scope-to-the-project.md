@@ -25,6 +25,12 @@ The same shape exists for subagents that name their directory `agent-<hash>`
   `^(pi|agent|sub)-worktree-` and has a parent directory. `hookDomainFromCwd`
   uses it, so a capture from `<home>/worktrees/acme/pi-worktree-<uuid>-s0-0` is
   stored in `code:acme`.
+- A scratch directory is not a project either (#128): an agent run that got
+  only `agent-<hash>` (or `sub-<hash>`) scopes to the parent directory when the
+  hash directory sits inside a project, and to a single `code:agent` (or
+  `code:sub`) bucket when it sits under a scratch root (`tmp`, `temp`,
+  `TemporaryItems`). One bucket beats one domain per run: 22 of those domains,
+  524 memories, in one instance.
 - The instance keeps its own value in `metadata.origin_domain`, so provenance
   survives a change of rule.
 - `Deps.Domain` returns `DomainInfo{Domain, Origin}` instead of a bare string:

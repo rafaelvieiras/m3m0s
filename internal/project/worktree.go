@@ -11,6 +11,16 @@ import (
 // agent-worktree-<id>, sub-worktree-1.
 var worktreeInstance = regexp.MustCompile(`^(?:pi|agent|sub)-worktree-`)
 
+// scratchAgent matches the working directory of an agent run that did not get
+// a worktree, only a scratch directory named after the run: agent-<hash>,
+// sub-<hash>. See WorktreeProject for what it costs if it is taken for a
+// project name.
+var scratchAgent = regexp.MustCompile(`^(agent|sub)-[0-9a-f]{8,}$`)
+
+// tempRoots are the directories whose name says "scratch", so an agent-<hash>
+// child of one of them has no project above it.
+var tempRoots = map[string]bool{"tmp": true, "temp": true, "temporaryitems": true}
+
 // worktreeParent is the directory that holds the instances of a project:
 // <root>/worktrees/<project>/<instance>. Older layouts also use the singular.
 var worktreeParents = map[string]bool{"worktrees": true, "worktree": true}
@@ -66,7 +76,22 @@ func WorktreeProject(cwd string) (projectName, instance string, ok bool) {
 	// of the known disposable names. A directory that merely mentions
 	// "worktree" (worktree-ideas) is not an instance.
 	base := segments[len(segments)-1]
-	if !worktreeInstance.MatchString(strings.ToLower(base)) {
+	lower := strings.ToLower(base)
+	if m := scratchAgent.FindStringSubmatch(lower); m != nil {
+		// <project>/agent-<hash> names the project in the parent. Under a scratch
+		// root there is no project: the run is bucketed by its prefix, so the
+		// memories stay searchable together instead of fragmenting into one
+		// domain per run.
+		if len(segments) < 2 {
+			return m[1], base, true
+		}
+		parent := segments[len(segments)-2]
+		if parent == "" || tempRoots[strings.ToLower(parent)] {
+			return m[1], base, true
+		}
+		return parent, base, true
+	}
+	if !worktreeInstance.MatchString(lower) {
 		return "", "", false
 	}
 	if len(segments) < 2 {

@@ -152,8 +152,10 @@ server and never by the caller:
 
 - `metadata.origin_domain` (D63): the domain a client derived from its working directory
   when the server used a different one. Today only the capture hook sets it, for a session
-  that ran inside a worktree instance: the entry is scoped to the project and this key keeps
-  the instance. Provenance only — it never scopes dedup or recall.
+  that ran inside a worktree instance (`<root>/worktrees/<project>/pi-worktree-<uuid>-s0-0`)
+  or a scratch directory (`agent-<hash>`, `sub-<hash>`): the entry is scoped to the project —
+  `code:agent`/`code:sub` when there is no project above the scratch root — and this key
+  keeps the instance. Provenance only — it never scopes dedup or recall.
 - `metadata.duplicate_of_candidate` and `metadata.duplicate_of_similarity` (D64): the closest
   memory in **another** domain, when cosine is at or above the flag threshold. Neither memory
   is merged or changed; the flag exists so a human (or the review queue) can decide whether
@@ -1369,7 +1371,10 @@ untouched, and no embedding call is made. Soft-deleted memories move too — a r
 recreate the old domain. `dry_run` reports without changing anything.
 
 Why it is a tool and not a rule: a domain derived from a worktree instance is named after a
-uuid, so nothing in the row says which project it belongs to (D63).
+uuid, so nothing in the row says which project it belongs to (D63). The same holds for the
+`code:agent-<hash>` domains left by runs that got a scratch directory instead of a worktree
+(#128), which is how the 27 worktree domains and the 22 agent ones of one instance were
+consolidated: the content decided the target, `--dry-run` showed the count first.
 
 ## Fact nature / `kind` (D38)
 
