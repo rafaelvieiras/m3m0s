@@ -166,12 +166,12 @@ function HealthSummary({ ov }: { ov: InsightsOverview }) {
 // ones the model read and found nothing durable in. A growing "waiting" number
 // means the extraction provider is failing and captures are landing as text.
 function RawRepairCard({ r }: { r: RawRepair }) {
-  const { t } = useT();
+  const { t, tag } = useT();
   const lastRun =
     r.last_run_at === undefined
       ? t("insights.rr.neverRan")
       : t("insights.rr.lastRun", {
-          when: formatDateTime(r.last_run_at),
+          when: formatDateTime(r.last_run_at, tag),
           repaired: formatCount(r.last_processed),
           failed: formatCount(r.last_failed),
         });
