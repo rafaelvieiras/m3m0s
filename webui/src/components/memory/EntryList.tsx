@@ -92,6 +92,11 @@ function EntryRow({ entry }: { entry: Entry }) {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
             <KindBadge kind={entry.kind} kindSource={entry.kindSource} />
+            {entry.raw && (
+              <Badge variant="outline" className="text-muted-foreground" title={t("memory.raw.title")}>
+                {t("memory.list.raw")}
+              </Badge>
+            )}
             {entry.project && <Badge variant="secondary">{entry.project}</Badge>}
             <Badge variant="outline">{entry.domain}</Badge>
             {advanced && <Badge variant="outline">{entry.source}</Badge>}

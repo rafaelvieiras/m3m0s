@@ -304,7 +304,7 @@ survive a restart of `m3m0s serve` (D26).
 
 ### `memory_search` · `POST /api/v1/search` · `m3m0s search`
 
-Input: `{ "query": string, "limit"?: number = 5, "domain"?: string, "domainCategory"?: string, "source"?: string, "agent"?: string, "model"?: string, "project"?: string, "scope"?: "global" | "project-only", "tags"?: string[], "kind"?: string, "mode"?: "hybrid" | "vector" | "keyword" = "hybrid", "maxTokens"?: number = 0, "purpose"?: "inject" }`
+Input: `{ "query": string, "limit"?: number = 5, "domain"?: string, "domainCategory"?: string, "source"?: string, "agent"?: string, "model"?: string, "project"?: string, "scope"?: "global" | "project-only", "tags"?: string[], "kind"?: string, "mode"?: "hybrid" | "vector" | "keyword" = "hybrid", "maxTokens"?: number = 0, "excludeRaw"?: boolean, "includeRaw"?: boolean, "diversity"?: number, "purpose"?: "inject" }`
 
 `domain` restricts the candidate set before ranking (D28, D31);
 `domainCategory`/`source`/`agent`/`model`/`project`/`tags`/`kind` are a Go post-filter over the ranked
@@ -330,11 +330,25 @@ larger gap is never overridden, and `score` stays the exact cosine. Unscored
 keyword-only hits keep their position.
 
 `purpose: "inject"` declares that the results go straight into a model's
-context (a hook or an MCP client), not a deliberate lookup (D58). It only
-changes the telemetry counter the returned entries get: `inject_count` and
+context (a hook or an MCP client), not a deliberate lookup (D58). It changes
+the telemetry counter the returned entries get: `inject_count` and
 `last_injected_at` instead of `access_count` and `last_accessed_at`. Only the
 latter feeds decay, so an entry that keeps being injected cannot keep itself
-alive.
+alive. It also excludes raw fallbacks and turns the diversity pass on (below).
+
+`excludeRaw` drops the raw fallbacks whose extraction found no durable fact
+(`metadata.extraction=no-durable-facts`, D42) — audit material, never context
+(D60). Every `purpose: "inject"` call gets it automatically; a deliberate
+lookup keeps them unless it asks. `includeRaw` overrides that default on an
+inject call, which is the way to inspect what an injection would otherwise
+have seen. Those entries come back with `raw: true` (never persisted; derived
+from the metadata key), on any response.
+
+`diversity` is the cosine above which two results count as the same fact
+(D61): the pass keeps the best one and continues past the other, filling the
+remaining slots with the next distinct hit. Unset applies
+`M3M0S_SEARCH_DIVERSITY` (default `0.95`) on inject calls and `0` (off) on
+deliberate lookups; `0` disables it explicitly.
 
 Response:
 ```json
@@ -355,9 +369,11 @@ without `--json` it prints the context block; with it, it prints raw `results`.
 ### `memory_recent` · `GET /api/v1/recent` · `m3m0s recent`
 
 Input: `limit` (default 10), `domain`, `domainCategory`, `source`, `agent`, `model`, `project`, `scope`, `kind`,
-`purpose` — the same exact filters as `search`, without a similarity `query`;
+`purpose`, `excludeRaw`, `includeRaw`, `diversity` — the same filters as `search`, without a similarity `query`;
 ordered by `createdAt` descending. `purpose=inject` marks the returned entries
-as injected (D58), same semantics as on `search`.
+as injected (D58) and, exactly as on `search`, excludes raw fallbacks and
+turns the diversity pass on (D60/D61) — which is what the session digest
+relies on.
 
 Response: `{ "results": [ "...MemoryEntry..." ] }` (no `score`).
 
@@ -1181,7 +1197,8 @@ counted). All lists may be empty, never missing.
   "totals": {"total": 77253, "active": 76392, "soft_deleted": 861, "with_valid_until": 9912,
              "expired": 9359, "pinned": 0, "extracted": 76293, "raw": 99,
              "never_accessed": 73823, "never_accessed_pct": 96.6,
-             "injected": 1204, "never_injected": 75188, "never_injected_pct": 98.4},
+             "injected": 1204, "never_injected": 75188, "never_injected_pct": 98.4,
+             "raw_no_facts": 3, "injected_raw": 2},
   "text": {"avg_chars": 133.0, "median_chars": 117, "p90_chars": 208, "max_chars": 9000},
   "soft_deleted_by_day": [{"key": "2026-10-07", "count": 247}],
   "by_category": [{"key": "code", "count": 76392}],
@@ -1208,6 +1225,11 @@ counted). All lists may be empty, never missing.
                             "expired_cap_enabled": false, "expired_cap_days": 60}}
 }
 ```
+
+`raw_no_facts` counts the raw fallbacks whose extraction found no durable fact
+(D42) — audit material kept on purpose, excluded from injection since D60 — and
+`injected_raw` the subset that reached a model before that change, so the class
+stays measurable instead of silently mixed with real facts.
 
 Totals other than `total` and `soft_deleted` count active (not soft-deleted) memories.
 `by_age` buckets are 0-7, 8-30, 31-60, 61-90, 91-180, 181-365 days and over a year;

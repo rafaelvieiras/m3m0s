@@ -77,6 +77,10 @@ type Entry struct {
 	RelatedVia *string   `json:"relatedVia,omitempty"`
 	CreatedAt  time.Time `json:"createdAt"`
 	UpdatedAt  time.Time `json:"updatedAt"`
+	// Raw marks a raw fallback: the extractor ran and found no durable fact,
+	// so the text was kept as-is for audit (D42, D60). Derived on output from
+	// metadata.extraction — never persisted, same as Score/RelatedVia.
+	Raw bool `json:"raw,omitempty"`
 }
 
 // ValidateDomain checks the domain against the pattern in docs/memory-schema.md.

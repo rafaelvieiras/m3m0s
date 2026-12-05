@@ -528,3 +528,35 @@ func TestRunSessionStartKindsOffUsesSingleFetch(t *testing.T) {
 		t.Fatalf("expected 1 GET /recent with M3M0S_INJECT_KINDS=off, got %d", fake.callCount)
 	}
 }
+
+// noFactsEntry builds an entry that WAS extracted (so it carries
+// metadata.source_content and passes the D17 check) but whose extraction
+// found nothing durable: the text is the raw chunk kept for audit (D42), and
+// #122 is about it still reaching an injection.
+func noFactsEntry(id, content string) schema.Entry {
+	e := extractedEntry(id, content)
+	e.Metadata["extraction"] = "no-durable-facts"
+	return e
+}
+
+// #122: the raw fallback that carries no durable fact is never injected, on
+// either hook path (session digest and per-prompt search) — including against
+// a server that still returns it, which is the case while a deployment lags.
+func TestInjectableEntriesDropsRawNoFactsFallbacks(t *testing.T) {
+	in := []schema.Entry{
+		noFactsEntry("mem_nofacts", "scraped panel markup with no fact in it"),
+		extractedEntry("mem_ok", "the release flow is PR then tag"),
+	}
+	got := InjectableEntries(in)
+	if len(got) != 1 || got[0].ID != "mem_ok" {
+		t.Fatalf("InjectableEntries = %v, want only mem_ok", entryIDs(got))
+	}
+}
+
+func entryIDs(in []schema.Entry) []string {
+	out := make([]string, len(in))
+	for i, e := range in {
+		out[i] = e.ID
+	}
+	return out
+}

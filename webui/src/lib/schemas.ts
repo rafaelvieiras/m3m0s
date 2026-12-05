@@ -33,6 +33,9 @@ export const entrySchema = z.object({
   // memories that were never classified. kindSource: llm | heuristic | manual.
   kind: z.string().optional(),
   kindSource: z.string().optional(),
+  // Raw fallback whose extraction found no durable fact (D42/D60): audit
+  // material, never injected. Derived on output by the server.
+  raw: z.boolean().optional(),
   tags: z.array(z.string()),
   metadata: metadataSchema,
   score: z.number().optional(),

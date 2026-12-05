@@ -40,6 +40,13 @@ type InsightsTotals struct {
 	Injected         int     `json:"injected"`
 	NeverInjected    int     `json:"never_injected"`
 	NeverInjectedPct float64 `json:"never_injected_pct"`
+	// RawNoFacts counts the raw fallbacks that carry no durable fact (D42):
+	// audit material kept on purpose, excluded from injection since D60.
+	RawNoFacts int `json:"raw_no_facts"`
+	// InjectedRaw is the subset of those that reached a model before D60 —
+	// the measurement that exposed the defect, and the number that must stay
+	// at zero (or stop growing) after it.
+	InjectedRaw int `json:"injected_raw"`
 }
 
 // InsightsText summarizes the length of the stored text, in characters.

@@ -115,6 +115,15 @@ type SearchRequest struct {
 	// MaxTokens caps the estimated tokens of the returned results (content
 	// only, 0 = no cap); lower-ranked results are dropped first.
 	MaxTokens int `json:"maxTokens,omitempty"`
+	// ExcludeRaw drops the raw fallbacks that carry no durable fact (D60).
+	// IncludeRaw keeps them on an injection call, which is the debugging
+	// escape hatch; an inject call excludes them unless IncludeRaw is set.
+	ExcludeRaw bool `json:"excludeRaw,omitempty"`
+	IncludeRaw bool `json:"includeRaw,omitempty"`
+	// Diversity is the cosine above which two results count as the same fact
+	// (D61); nil keeps the server default for inject calls and disables the
+	// pass for deliberate lookups. 0 disables it explicitly.
+	Diversity *float64 `json:"diversity,omitempty"`
 	// Purpose marks the call as an automatic injection ("inject") instead of
 	// a deliberate lookup (""); it only changes the telemetry counter the
 	// returned entries get (D58).
@@ -189,6 +198,9 @@ type StatsResponse struct {
 //   - SoftDeletedCount: how many entries are soft-deleted (D22, closes A9) —
 //     hidden from search/recent/get, awaiting hard-delete by a future
 //     ForgetSweep (or Restore before that).
+//   - ExternalizeCanceled: source-blob reads dropped because the caller went
+//     away mid-response (D62) since the process started — a rate to watch,
+//     not an error.
 type TelemetryInfo struct {
 	APIKeyCount             int     `json:"apiKeyCount"`
 	MemoryUsageMB           float64 `json:"memoryUsageMB"`
@@ -197,6 +209,7 @@ type TelemetryInfo struct {
 	ExtractionTokensUsed    int64   `json:"extractionTokensUsed"`
 	TokensSavedByCompaction int64   `json:"tokensSavedByCompaction"`
 	SoftDeletedCount        int     `json:"softDeletedCount"`
+	ExternalizeCanceled     int64   `json:"externalizeCanceled"`
 }
 
 // ExtractionInfo is the `extraction` field of GET /stats (Phase 5, D13) — it
@@ -455,6 +468,19 @@ func (e ErrorBody) Error() string {
 // redundant with the summary Claude Code itself just generated) when
 // injected as "relevant context" at the start of a session.
 const MetadataKeySourceContent = "source_content"
+
+// Metadata atoms shared with the hooks and the WebUI. They live in the API
+// contract package because a client may read them from any response, and the
+// store keeps its own aliases so the two can never drift.
+const (
+	// MetadataKeyExtraction records how the entry's text was produced:
+	// "raw-fallback" when extraction failed (D40), "no-durable-facts" when the
+	// model found nothing durable and the chunk was kept for audit (D42).
+	MetadataKeyExtraction = "extraction"
+	// MetadataExtractionNoFacts is the value above that marks a raw fallback
+	// with no recall value (D42); injection skips it (D60).
+	MetadataExtractionNoFacts = "no-durable-facts"
+)
 
 // BuildContextBlock builds the markdown ready for prompt injection, in the
 // format documented in docs/api-contract.md. When the entry carries

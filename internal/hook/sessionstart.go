@@ -148,6 +148,10 @@ func RunSessionStart(ctx context.Context, payload Payload, deps Deps) {
 // InjectableEntries filters to keep only entries that actually went through
 // the fact extraction pipeline (Phase 4/D12, signaled by
 // metadata.source_content) and cuts the result at SessionStartRecentLimit.
+// It also drops the raw fallbacks that carry no durable fact (D42, D60): they
+// went through extraction, so they do have source_content, but the model
+// itself judged the text worthless — a chunk of scraped markup is a capture
+// bug to be audited, never context.
 // It exists to never inject the raw-content fallback when extraction times
 // out (D12 item 5): a whole, uncurated compaction digest is noise at the
 // start of a new session, sometimes literally redundant with the summary
@@ -161,6 +165,11 @@ func InjectableEntries(entries []schema.Entry) []schema.Entry {
 	out := make([]schema.Entry, 0, len(entries))
 	for _, e := range entries {
 		if e.Metadata[apitypes.MetadataKeySourceContent] == "" {
+			continue
+		}
+		// D60: mirrors store.Filter.ExcludeRaw, so an old server that still
+		// returns a raw fallback cannot get one injected.
+		if e.Metadata[apitypes.MetadataKeyExtraction] == apitypes.MetadataExtractionNoFacts || e.Raw {
 			continue
 		}
 		out = append(out, e)

@@ -31,8 +31,10 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"github.com/rafaelvieiras/m3m0s/internal/apitypes"
 	"github.com/rafaelvieiras/m3m0s/internal/factkind"
 	"github.com/rafaelvieiras/m3m0s/internal/ingestfilter"
 	"github.com/rafaelvieiras/m3m0s/internal/redact"
@@ -169,6 +171,9 @@ type MemoryStore struct {
 	dataDir                 string
 	vocabState              vocabState // query-term correction vocabulary (D51)
 	tokensSavedByCompaction int64      // telemetry (GET /stats) — see recordCompactionSavings
+	// externalizeCanceled counts source-blob reads dropped because the caller
+	// went away (D62): they are not errors, but the rate is worth seeing.
+	externalizeCanceled atomic.Int64
 }
 
 // DB returns the underlying *sqlstore.DB (D28) — used by
@@ -508,12 +513,20 @@ var ErrExtractionFailed = errors.New("fact extraction failed")
 // metadataKeyExtraction / metadataExtractionRawFallback tag an entry that was
 // stored raw because extraction failed (D40); the retroactive job repairs it.
 const (
-	metadataKeyExtraction         = "extraction"
+	metadataKeyExtraction         = apitypes.MetadataKeyExtraction
 	metadataExtractionRawFallback = "raw-fallback"
 	// metadataExtractionNoFacts tags an entry kept raw because the model found
 	// nothing durable in it (D42); the retroactive job skips it.
-	metadataExtractionNoFacts = "no-durable-facts"
+	metadataExtractionNoFacts = apitypes.MetadataExtractionNoFacts
 )
+
+// isRawNoFacts reports whether an entry is a raw fallback that carries no
+// durable fact (D42): the extractor ran, found nothing, and the chunk was
+// kept for audit. It has an audit value and no recall value — the read path
+// must not rank it, and injection must not spend a slot on it (D60).
+func isRawNoFacts(e schema.Entry) bool {
+	return e.Metadata[metadataKeyExtraction] == metadataExtractionNoFacts
+}
 
 // validateProvenance checks the optional model/project of an add or update;
 // empty values are valid (unknown model, global entry).
@@ -772,12 +785,21 @@ func (s *MemoryStore) internalizeMetadata(ctx context.Context, md map[string]str
 // of the database) does not bring down the whole response — it just does
 // not resolve, logs and carries on without the key.
 func (s *MemoryStore) externalizeEntry(ctx context.Context, e schema.Entry) schema.Entry {
+	// D60: the raw flag travels with every public output, so no client has to
+	// know metadata.extraction to tell an audit artifact from a fact.
+	e.Raw = isRawNoFacts(e)
 	hash, has := e.Metadata[metadataKeySourceContentRef]
 	if !has {
 		return e
 	}
 	text, ok, err := s.db.GetSourceBlob(ctx, hash)
 	if err != nil {
+		if !logExternalizeError(err, ctx) {
+			// D62: the caller went away mid-response. Nothing to do, nothing
+			// to report; the counter in /stats keeps the rate visible.
+			s.externalizeCanceled.Add(1)
+			return e
+		}
 		log.Printf("m3m0s: error reading source blob %s referenced by %s: %v", hash, e.ID, err)
 		return e
 	}
@@ -805,6 +827,24 @@ func (s *MemoryStore) externalizeEntries(ctx context.Context, entries []schema.E
 		out[i] = s.externalizeEntry(ctx, e)
 	}
 	return out
+}
+
+// ExternalizeCanceledCount reports how many source-blob reads were dropped
+// because the caller went away (D62). It is a lifetime counter for the
+// process, exposed in the telemetry block of GET /stats.
+func (s *MemoryStore) ExternalizeCanceledCount() int64 {
+	return s.externalizeCanceled.Load()
+}
+
+// logExternalizeError decides whether a failed source-blob read deserves a
+// log line: a cancellation does not. The driver usually wraps
+// context.Canceled, but one that returns its own error for an interrupted
+// query would otherwise defeat the rule, hence the second test on ctx.
+func logExternalizeError(err error, ctx context.Context) bool {
+	if errors.Is(err, context.Canceled) {
+		return false
+	}
+	return ctx.Err() == nil
 }
 
 // similarityBand classifies a similarity score into the 3 buckets of the
@@ -1040,7 +1080,7 @@ func (s *MemoryStore) expandRelated(primary []schema.Entry, seen map[string]stru
 				continue
 			}
 			related, ok := s.index[id]
-			if !ok || isExpired(related, now) || isSoftDeleted(related) || !matchesTags(related, filter.Tags) || !filter.matchesProject(related) {
+			if !ok || isExpired(related, now) || isSoftDeleted(related) || (filter.ExcludeRaw && isRawNoFacts(related)) || !matchesTags(related, filter.Tags) || !filter.matchesProject(related) {
 				continue
 			}
 			via := e.ID
@@ -1115,6 +1155,9 @@ func mergeForDedup(existing schema.Entry, newContent string, in AddInput, now ti
 type candidateScore struct {
 	entry      schema.Entry
 	similarity float64
+	// vec is the entry's exact embedding, when the search embedded the query
+	// (nil in keyword-only mode); the diversity pass needs it (D61).
+	vec []float32
 }
 
 // initialCandidates is how many nearest candidates each ranker proposes
@@ -1218,7 +1261,7 @@ func (s *MemoryStore) collectCandidates(ctx context.Context, domain, text string
 			if !ok {
 				continue
 			}
-			scores = append(scores, candidateScore{entry: e, similarity: cosineSimilarity(queryVec, embeddings[id])})
+			scores = append(scores, candidateScore{entry: e, similarity: cosineSimilarity(queryVec, embeddings[id]), vec: embeddings[id]})
 		}
 		s.mu.RUnlock()
 		// Pure vector mode orders by exact cosine; the others keep fusion order.
@@ -1341,10 +1384,23 @@ type Filter struct {
 	// only changes which reinforcement counter the returned entries get:
 	// inject_count/last_injected_at instead of access_count/last_accessed_at.
 	Inject bool
+	// ExcludeRaw drops raw fallbacks — entries whose extraction found no
+	// durable fact and whose text was kept as-is for audit (D42, D60). The
+	// HTTP layer sets it for every inject call, where a chunk of scraped
+	// markup is never worth one of the three slots; a deliberate lookup keeps
+	// them unless it asks otherwise.
+	ExcludeRaw bool
+	// Diversity is the cosine above which a candidate counts as a repeat of
+	// one already selected (0 = off, the default for deliberate lookups).
+	// See selectDiverse and D61.
+	Diversity float64
 }
 
 func (f Filter) matchesIndexEntry(e schema.Entry) bool {
 	if f.Domain != "" && e.Domain != f.Domain {
+		return false
+	}
+	if f.ExcludeRaw && isRawNoFacts(e) {
 		return false
 	}
 	if f.DomainCategory != "" && e.DomainCategory != f.DomainCategory {
@@ -1429,8 +1485,14 @@ func (s *MemoryStore) SearchCorrected(ctx context.Context, query string, limit i
 	}
 
 	// filter.Domain empty sweeps every domain in one pass of the vector
-	// index (docs/api-contract.md recommends always providing it).
-	scores, err := s.collectCandidates(ctx, filter.Domain, keywordText, queryVec, limit, mode, func(e schema.Entry) bool {
+	// index (docs/api-contract.md recommends always providing it). The
+	// diversity pass consumes candidates, so it asks for a pool instead of
+	// exactly limit of them (D61).
+	pool := limit
+	if filter.Diversity > 0 {
+		pool = limit * diversityPoolFactor
+	}
+	scores, err := s.collectCandidates(ctx, filter.Domain, keywordText, queryVec, pool, mode, func(e schema.Entry) bool {
 		if filter.DomainCategory != "" && e.DomainCategory != filter.DomainCategory {
 			return false
 		}
@@ -1455,15 +1517,20 @@ func (s *MemoryStore) SearchCorrected(ctx context.Context, query string, limit i
 		if !matchesTags(e, filter.Tags) {
 			return false
 		}
+		if filter.ExcludeRaw && isRawNoFacts(e) {
+			return false
+		}
 		return !isExpired(e, now) && !isSoftDeleted(e)
 	})
 	if err != nil {
 		return nil, "", fmt.Errorf("search query: %w", err)
 	}
 
-	out := make([]schema.Entry, 0, limit)
-	primaryIDs := make([]string, 0, limit)
-	seen := make(map[string]struct{}, limit)
+	scores = selectDiverse(scores, limit, filter.Diversity)
+
+	out := make([]schema.Entry, 0, len(scores))
+	primaryIDs := make([]string, 0, len(scores))
+	seen := make(map[string]struct{}, len(scores))
 	for _, c := range scores {
 		e := c.entry
 		if queryVec != nil { // keyword-only results have no cosine score
@@ -1521,6 +1588,20 @@ func (s *MemoryStore) Recent(limit int, filter Filter, now time.Time) []schema.E
 	sort.Slice(all, func(i, j int) bool {
 		return all[i].CreatedAt.After(all[j].CreatedAt)
 	})
+	if filter.Diversity > 0 && len(all) > 1 {
+		// The in-memory index carries no embedding, so the window's vectors
+		// come from one query by ID; a failure is not fatal — the plain
+		// recency order is a valid answer (the pass only trims repeats).
+		ids := make([]string, len(all))
+		for i, e := range all {
+			ids[i] = e.ID
+		}
+		if vecs, err := s.db.EmbeddingsByIDs(context.Background(), ids); err == nil {
+			all = selectDiverseEntriesWithVectors(all, vecs, limit, filter.Diversity)
+		} else {
+			log.Printf("m3m0s: recent diversity skipped, embeddings unavailable: %v", err)
+		}
+	}
 	if len(all) > limit {
 		all = all[:limit]
 	}

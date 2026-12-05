@@ -150,6 +150,12 @@ func (s *MemoryStore) InsightsOverviewExcluding(now time.Time, excludeSource str
 		} else {
 			out.Totals.Injected++
 		}
+		if isRawNoFacts(e) {
+			out.Totals.RawNoFacts++
+			if !neverInjected(e) {
+				out.Totals.InjectedRaw++
+			}
+		}
 
 		ageDays := now.Sub(e.CreatedAt).Hours() / 24
 		for i, b := range ageBuckets {

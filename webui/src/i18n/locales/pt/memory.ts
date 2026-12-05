@@ -51,6 +51,8 @@ export const memory: Messages<typeof import("../en/memory").memory> = {
   "memory.list.empty": "Nenhuma memória encontrada.",
   "memory.list.emptyTitle": "Nada por aqui",
   "memory.list.score": "score {score}",
+  "memory.list.raw": "crua",
+  "memory.raw.title": "Nenhum fato durável foi extraído deste texto: ele fica para auditoria e nunca é injetado.",
   "memory.delete.button": "Excluir",
   "memory.delete.title": "Excluir esta memória?",
   "memory.delete.descriptionBefore": "A memória ",

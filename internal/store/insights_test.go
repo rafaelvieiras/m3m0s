@@ -557,3 +557,25 @@ func indexFingerprint(s *MemoryStore) string {
 	raw, _ := json.Marshal(s.index)
 	return string(raw)
 }
+
+// #122: the raw fallbacks that still got injected are counted apart — mixing
+// them with real facts is what hid the defect for a month.
+func TestInsightsCountInjectedRawFallbacks(t *testing.T) {
+	s := insightsStore(t)
+	seedEntry(t, s, seed{id: "mem_raw_hit", content: "scraped markup, no fact", md: map[string]string{
+		metadataKeyExtraction:  metadataExtractionNoFacts,
+		metadataKeyInjectCount: "3",
+	}})
+	seedEntry(t, s, seed{id: "mem_raw_never", content: "scraped markup, never injected", md: map[string]string{
+		metadataKeyExtraction: metadataExtractionNoFacts,
+	}})
+	seedEntry(t, s, seed{id: "mem_ok", content: "a real fact", md: map[string]string{metadataKeyInjectCount: "1"}})
+
+	ov := s.InsightsOverview(time.Now())
+	if ov.Totals.InjectedRaw != 1 {
+		t.Fatalf("InjectedRaw = %d, want 1", ov.Totals.InjectedRaw)
+	}
+	if ov.Totals.RawNoFacts != 2 {
+		t.Fatalf("RawNoFacts = %d, want 2", ov.Totals.RawNoFacts)
+	}
+}

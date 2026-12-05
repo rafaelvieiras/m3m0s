@@ -16,6 +16,7 @@ import (
 	"log"
 	"math"
 	"net/http"
+	"net/url"
 	"os"
 	"runtime"
 	"strconv"
@@ -433,6 +434,17 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	filter.Inject = apitypes.IsInjection(req.Purpose)
+	// D60: an injection never spends a slot on a raw fallback; a deliberate
+	// lookup keeps them unless it asks otherwise, and IncludeRaw is the
+	// escape hatch for debugging a capture.
+	filter.ExcludeRaw = req.ExcludeRaw || (filter.Inject && !req.IncludeRaw)
+	// D61: the diversity pass is for injections by default; a deliberate
+	// lookup keeps the plain ranking unless it asks for it.
+	if req.Diversity != nil {
+		filter.Diversity = *req.Diversity
+	} else if filter.Inject {
+		filter.Diversity = searchDiversity()
+	}
 	results, corrected, err := s.store.SearchCorrected(r.Context(), req.Query, req.Limit, filter, time.Now())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "search_failed", err.Error())
@@ -475,6 +487,11 @@ func (s *Server) handleRecent(w http.ResponseWriter, r *http.Request) {
 		Scope:          q.Get("scope"),
 		Kind:           q.Get("kind"),
 		Inject:         apitypes.IsInjection(q.Get("purpose")),
+		ExcludeRaw:     truthy(q.Get("excludeRaw")),
+		Diversity:      recentDiversity(q),
+	}
+	if filter.Inject && !truthy(q.Get("includeRaw")) {
+		filter.ExcludeRaw = true
 	}
 	if err := filter.Validate(); err != nil {
 		writeStoreError(w, err)
@@ -530,6 +547,7 @@ func (s *Server) handleStats(w http.ResponseWriter, r *http.Request) {
 			Model:   modelPtr,
 		},
 		Telemetry: apitypes.TelemetryInfo{
+			ExternalizeCanceled:     s.store.ExternalizeCanceledCount(),
 			APIKeyCount:             s.keys.Count(),
 			MemoryUsageMB:           bytesToMB(mem.Sys),
 			DatabaseSizeMB:          bytesToMB(uint64(dbBytes)),
@@ -930,4 +948,48 @@ func searchRecencyWindow() float64 {
 		}
 	}
 	return store.RecencyWindow
+}
+
+// searchDiversity reads M3M0S_SEARCH_DIVERSITY — the cosine above which two
+// results count as the same fact for the injection block (D61). Unset keeps
+// store.DiversityThreshold; "0" or "off" disables the pass. A deliberate
+// lookup (no purpose=inject) never reads it: the plain ranking is what a
+// person searching expects.
+func searchDiversity() float64 {
+	raw := strings.TrimSpace(os.Getenv("M3M0S_SEARCH_DIVERSITY"))
+	if raw == "" {
+		return store.DiversityThreshold
+	}
+	if strings.EqualFold(raw, "off") {
+		return 0
+	}
+	if f, err := strconv.ParseFloat(raw, 64); err == nil && f >= 0 && f <= 1 {
+		return f
+	}
+	return store.DiversityThreshold
+}
+
+// recentDiversity applies the same rule to /recent: the session digest reads
+// it with purpose=inject, so the block it builds does not repeat a fact.
+func recentDiversity(q url.Values) float64 {
+	raw := strings.TrimSpace(q.Get("diversity"))
+	if raw == "" {
+		if apitypes.IsInjection(q.Get("purpose")) {
+			return searchDiversity()
+		}
+		return 0
+	}
+	if f, err := strconv.ParseFloat(raw, 64); err == nil && f >= 0 && f <= 1 {
+		return f
+	}
+	return 0
+}
+
+// truthy reads a boolean query parameter the way the rest of the API does.
+func truthy(v string) bool {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "1", "true", "yes", "on":
+		return true
+	}
+	return false
 }

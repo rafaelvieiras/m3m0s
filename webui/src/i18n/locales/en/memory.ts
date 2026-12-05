@@ -50,6 +50,8 @@ export const memory = {
   "memory.list.empty": "No memories found.",
   "memory.list.emptyTitle": "Nothing here",
   "memory.list.score": "score {score}",
+  "memory.list.raw": "raw",
+  "memory.raw.title": "No durable fact was extracted from this text: it is kept for audit and is never injected.",
   "memory.delete.button": "Delete",
   "memory.delete.title": "Delete this memory?",
   "memory.delete.descriptionBefore": "The memory ",
