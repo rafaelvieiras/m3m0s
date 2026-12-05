@@ -5,6 +5,18 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.0](https://github.com/rafaelvieiras/m3m0s/compare/v0.10.0...v0.11.0) (2026-12-05)
+
+
+### Features
+
+* **domains:** a scratch agent directory is not a project ([1527623](https://github.com/rafaelvieiras/m3m0s/commit/1527623dd549c40511d880233caf12aa784848e6)), closes [#128](https://github.com/rafaelvieiras/m3m0s/issues/128)
+
+
+### Bug Fixes
+
+* **store:** do not let a repaired raw fallback tag its own facts ([edd4e8a](https://github.com/rafaelvieiras/m3m0s/commit/edd4e8adab0705f81414d571d71930b3bcc75135))
+
 ## [0.10.0](https://github.com/rafaelvieiras/m3m0s/compare/v0.9.0...v0.10.0) (2026-12-05)
 
 
