@@ -530,8 +530,12 @@ or LLM, and to every artifact in the repo:
   or attribution to a commit or PR — no `Co-Authored-By:` trailer naming a
   tool or model, no "Generated with ..." footer — even if your tooling adds
   one by default. A `Co-Authored-By:` trailer for another human is fine.
-  Messages are short and imperative, in English (optionally with a
-  conventional prefix such as `fix(store):` or `docs:`).
+  Messages are short and imperative, in English, and **must** carry a
+  conventional prefix (`fix(store):`, `docs:`, `feat(domains):`): the version
+  and the changelog of every release are derived from those prefixes, and
+  release-please silently ignores a commit without one. It is not optional —
+  the CI check only sees PR titles, so a commit pushed straight to `main`
+  escapes it.
 - **No personal or infrastructure data.** Nothing in the repo (files, tests,
   fixtures, comments, commit messages, docs) may reveal a developer's or
   operator's personal details or setup: real names or e-mail addresses
